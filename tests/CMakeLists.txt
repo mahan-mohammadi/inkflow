@@ -1,5 +1,4 @@
-# Unit tests will be added in Milestone 2.
-# Example:
-# add_executable(inkflow_tests ...)
-# target_link_libraries(inkflow_tests PRIVATE inkflow_core)
-# add_test(NAME inkflow_tests COMMAND inkflow_tests)
+add_executable(test_solver test_solver.cpp)
+target_link_libraries(test_solver PRIVATE inkflow_core)
+target_compile_features(test_solver PRIVATE cxx_std_20)
+add_test(NAME test_solver COMMAND test_solver)
