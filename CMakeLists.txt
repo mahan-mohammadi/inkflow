@@ -53,6 +53,10 @@ endif()
 add_library(inkflow_core STATIC
     src/app/Application.cpp
     src/sim/CpuFluidSolver.cpp
+    src/sim/ParticleSystem.cpp
+    src/sim/GpuFluidSolver.cpp
+    src/render/FluidRenderer.cpp
+    src/bench/Benchmark.cpp
 )
 target_include_directories(inkflow_core PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
@@ -70,13 +74,21 @@ elseif(MSVC)
     target_compile_options(inkflow_core PRIVATE /W4)
 endif()
 
-# --- Executable ---
+# --- Executables ---
 add_executable(inkflow src/main.cpp)
 target_link_libraries(inkflow PRIVATE inkflow_core)
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(inkflow PRIVATE -Wall -Wextra -Wpedantic)
 elseif(MSVC)
     target_compile_options(inkflow PRIVATE /W4)
+endif()
+
+add_executable(inkflow_bench src/bench_main.cpp)
+target_link_libraries(inkflow_bench PRIVATE inkflow_core)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(inkflow_bench PRIVATE -Wall -Wextra -Wpedantic)
+elseif(MSVC)
+    target_compile_options(inkflow_bench PRIVATE /W4)
 endif()
 
 # --- Tests ---

@@ -97,7 +97,12 @@ void CpuFluidSolver::step(const SimulationParams& params) {
 
     const float dt = params.dt;
 
-    // 1. Diffuse velocity (if viscosity > 0)
+    // 1. Apply vorticity confinement (if enabled)
+    if (params.vorticityConfinement > 0.0f) {
+        applyVorticityConfinement(dt, params.vorticityConfinement);
+    }
+
+    // 2. Diffuse velocity (if viscosity > 0)
     if (params.viscosity > 0.0f) {
         state_.u.swap(state_.uScratch);
         state_.v.swap(state_.vScratch);
@@ -105,19 +110,19 @@ void CpuFluidSolver::step(const SimulationParams& params) {
         diffuse(state_.v, state_.vScratch, params.viscosity, dt, params.diffusionIterations, BoundaryType::NoSlipY);
     }
 
-    // 2. Project velocity to be divergence-free before advection
+    // 3. Project velocity to be divergence-free before advection
     project(params.pressureIterations);
 
-    // 3. Advect velocity (semi-Lagrangian)
+    // 4. Advect velocity (semi-Lagrangian)
     state_.u.swap(state_.uScratch);
     state_.v.swap(state_.vScratch);
     advect(state_.u, state_.uScratch, state_.uScratch, state_.vScratch, dt, BoundaryType::NoSlipX);
     advect(state_.v, state_.vScratch, state_.uScratch, state_.vScratch, dt, BoundaryType::NoSlipY);
 
-    // 4. Project velocity again to enforce incompressibility
+    // 5. Project velocity again to enforce incompressibility
     project(params.pressureIterations);
 
-    // 5. Diffuse dye (if diffusion > 0)
+    // 6. Diffuse dye (if diffusion > 0)
     if (params.diffusion > 0.0f) {
         state_.dyeR.swap(state_.dyeRScratch);
         state_.dyeG.swap(state_.dyeGScratch);
@@ -127,13 +132,131 @@ void CpuFluidSolver::step(const SimulationParams& params) {
         diffuse(state_.dyeB, state_.dyeBScratch, params.diffusion, dt, params.diffusionIterations, BoundaryType::ZeroGradient);
     }
 
-    // 6. Advect dye using the divergence-free velocity field
+    // 7. Advect dye using the divergence-free velocity field
     state_.dyeR.swap(state_.dyeRScratch);
     state_.dyeG.swap(state_.dyeGScratch);
     state_.dyeB.swap(state_.dyeBScratch);
     advect(state_.dyeR, state_.dyeRScratch, state_.u, state_.v, dt, BoundaryType::ZeroGradient);
     advect(state_.dyeG, state_.dyeGScratch, state_.u, state_.v, dt, BoundaryType::ZeroGradient);
     advect(state_.dyeB, state_.dyeBScratch, state_.u, state_.v, dt, BoundaryType::ZeroGradient);
+}
+
+void CpuFluidSolver::setCircleObstacle(float cx, float cy, float radius) {
+    const std::size_t w = state_.width();
+    const std::size_t h = state_.height();
+    if (w < 3 || h < 3 || radius <= 0.0f) {
+        return;
+    }
+    const float rCells = radius * static_cast<float>(std::min(w, h));
+    const float r2 = rCells * rCells;
+    const float centerX = cx * static_cast<float>(w - 1);
+    const float centerY = cy * static_cast<float>(h - 1);
+
+    for (std::size_t y = 1; y + 1 < h; ++y) {
+        for (std::size_t x = 1; x + 1 < w; ++x) {
+            const float dx = static_cast<float>(x) - centerX;
+            const float dy = static_cast<float>(y) - centerY;
+            if (dx * dx + dy * dy <= r2) {
+                state_.solid.at(x, y) = 1;
+                state_.u.at(x, y) = 0.0f;
+                state_.v.at(x, y) = 0.0f;
+            }
+        }
+    }
+}
+
+void CpuFluidSolver::setBoxObstacle(float x0, float y0, float x1, float y1) {
+    const std::size_t w = state_.width();
+    const std::size_t h = state_.height();
+    if (w < 3 || h < 3) {
+        return;
+    }
+    const float minX = std::min(x0, x1) * static_cast<float>(w - 1);
+    const float maxX = std::max(x0, x1) * static_cast<float>(w - 1);
+    const float minY = std::min(y0, y1) * static_cast<float>(h - 1);
+    const float maxY = std::max(y0, y1) * static_cast<float>(h - 1);
+
+    for (std::size_t y = 1; y + 1 < h; ++y) {
+        for (std::size_t x = 1; x + 1 < w; ++x) {
+            const float fx = static_cast<float>(x);
+            const float fy = static_cast<float>(y);
+            if (fx >= minX && fx <= maxX && fy >= minY && fy <= maxY) {
+                state_.solid.at(x, y) = 1;
+                state_.u.at(x, y) = 0.0f;
+                state_.v.at(x, y) = 0.0f;
+            }
+        }
+    }
+}
+
+void CpuFluidSolver::clearObstacles() {
+    state_.solid.fill(0);
+}
+
+void CpuFluidSolver::computeVorticity(Grid2D<float>& curl) const {
+    const std::size_t w = state_.width();
+    const std::size_t h = state_.height();
+    curl.fill(0.0f);
+    if (w < 3 || h < 3) {
+        return;
+    }
+
+    const float invTwoHx = 0.5f * static_cast<float>(w - 2);
+    const float invTwoHy = 0.5f * static_cast<float>(h - 2);
+
+    for (std::size_t y = 1; y + 1 < h; ++y) {
+        for (std::size_t x = 1; x + 1 < w; ++x) {
+            if (state_.solid.at(x, y) != 0) {
+                continue;
+            }
+            const float dvdx = (state_.v.at(x + 1, y) - state_.v.at(x - 1, y)) * invTwoHx;
+            const float dudy = (state_.u.at(x, y + 1) - state_.u.at(x, y - 1)) * invTwoHy;
+            curl.at(x, y) = dvdx - dudy;
+        }
+    }
+}
+
+void CpuFluidSolver::applyVorticityConfinement(float dt, float strength) {
+    const std::size_t w = state_.width();
+    const std::size_t h = state_.height();
+    if (w < 3 || h < 3 || strength <= 0.0f) {
+        return;
+    }
+
+    // Reuse pressureScratch to avoid allocating a temporary grid per step.
+    Grid2D<float>& curl = state_.pressureScratch;
+    computeVorticity(curl);
+
+    const float dx = 1.0f / static_cast<float>(w - 2);
+    const float dy = 1.0f / static_cast<float>(h - 2);
+    const float eps = 1e-5f;
+
+    for (std::size_t y = 1; y + 1 < h; ++y) {
+        for (std::size_t x = 1; x + 1 < w; ++x) {
+            if (state_.solid.at(x, y) != 0) {
+                continue;
+            }
+            const float absL = std::abs(curl.at(x - 1, y));
+            const float absR = std::abs(curl.at(x + 1, y));
+            const float absB = std::abs(curl.at(x, y - 1));
+            const float absT = std::abs(curl.at(x, y + 1));
+
+            float nx = (absR - absL) * 0.5f / dx;
+            float ny = (absT - absB) * 0.5f / dy;
+            const float len = std::sqrt(nx * nx + ny * ny) + eps;
+            nx /= len;
+            ny /= len;
+
+            const float wVal = curl.at(x, y);
+            const float fx = strength * dx * (ny * wVal);
+            const float fy = strength * dy * (-nx * wVal);
+            state_.u.at(x, y) += dt * fx;
+            state_.v.at(x, y) += dt * fy;
+        }
+    }
+
+    applyBoundaryConditions(state_.u, BoundaryType::NoSlipX);
+    applyBoundaryConditions(state_.v, BoundaryType::NoSlipY);
 }
 
 void CpuFluidSolver::applyBoundaryConditions(Grid2D<float>& field, BoundaryType type) {

@@ -44,6 +44,11 @@ public:
     void injectForce(float u, float v, float fx, float fy, float radius);
     void injectDye(float u, float v, float r, float g, float b, float radius);
 
+    // Obstacle helpers (normalized [0, 1] coordinates)
+    void setCircleObstacle(float cx, float cy, float radius);
+    void setBoxObstacle(float x0, float y0, float x1, float y1);
+    void clearObstacles();
+
     [[nodiscard]] const FluidState& state() const noexcept { return state_; }
     [[nodiscard]] FluidState& state() noexcept { return state_; }
 
@@ -58,6 +63,8 @@ private:
                 float dt, BoundaryType bc);
     void computeDivergence();
     void project(int iterations);
+    void computeVorticity(Grid2D<float>& curl) const;
+    void applyVorticityConfinement(float dt, float strength);
 
     FluidState state_;
 };
