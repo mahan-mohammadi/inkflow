@@ -1,0 +1,30 @@
+# Build directories
+build/
+build-*/
+cmake-build-*/
+out/
+
+# IDE / editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Compiled binaries & libraries
+*.o
+*.a
+*.so
+*.so.*
+*.dylib
+*.exe
+*.dll
+
+# Logs & temporary files
+*.log
+*.tmp
+Testing/
