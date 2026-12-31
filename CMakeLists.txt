@@ -52,6 +52,7 @@ endif()
 # --- Core Static Library ---
 add_library(inkflow_core STATIC
     src/app/Application.cpp
+    src/sim/CpuFluidSolver.cpp
 )
 target_include_directories(inkflow_core PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
